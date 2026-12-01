@@ -85,6 +85,10 @@ StandardError=journal
 # budget is bounded by the rate limit below (at most 20 lines per 30 s of the
 # instance's own output) and, for systemd's lifecycle lines, by StartLimitBurst
 # above, not by the level. The wrapper marks its own errors <3>.
+# journald counts every line of a multi-line traceback: one that comes right
+# after other output can be cut off at the burst (journald then logs how many
+# lines it suppressed). Kept at 20 on purpose; a longer burst would let a
+# looping error eat the journal faster.
 LogLevelMax=info
 LogRateLimitIntervalSec=30s
 LogRateLimitBurst=20

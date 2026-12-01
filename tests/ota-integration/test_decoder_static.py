@@ -373,8 +373,29 @@ def test_wrapper_rejects_bad_env(tmp_path, over):
     assert not (tmp_path / "dw-called").exists()
 
 
-def test_wrapper_rejects_bad_instance(tmp_path):
-    assert _run(tmp_path, instance="../x").returncode == 2
+@pytest.mark.parametrize("instance", ["../x", "aprs-slot01", "aprs-slot1000", "aprs-slot"])
+def test_wrapper_rejects_bad_instance(tmp_path, instance):
+    assert _run(tmp_path, instance=instance).returncode == 2
+    assert not (tmp_path / "pw-called").exists()
+
+
+def test_wrapper_sstv_rejects_zero_padded_slot(tmp_path):
+    # sstv-slot01 would pass the port check (8201) but match no per-slot drop-in
+    env = {"PATH": f"{_fakes(tmp_path)}:{os.environ['PATH']}", "OE5XRX_DECODER": "sstv",
+           "OE5XRX_SLOT": "1", "OE5XRX_RX_NODE": "oe5xrx.slot1",
+           "OE5XRX_SSTV_PORT": "8201", "OE5XRX_SAMPLE_RATE": "8000"}
+    r = subprocess.run(["bash", _path(*_WRAPPER), "sstv-slot01"], env=env,
+                       capture_output=True, text=True, timeout=30)
+    assert r.returncode == 2 and "bad instance name" in r.stderr
+    assert not (tmp_path / "py-called").exists()
+
+
+def test_wrapper_accepts_slot0_and_slot99(tmp_path):
+    for slot in (0, 99):
+        d = tmp_path / str(slot)
+        d.mkdir()
+        assert _run_sstv(d, slot=slot).returncode == 1  # ran, clean end -> 1
+        assert (d / "py-called").exists()
 
 
 def test_wrapper_unknown_decoder(tmp_path):
