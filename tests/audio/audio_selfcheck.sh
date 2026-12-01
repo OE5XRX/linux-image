@@ -150,7 +150,7 @@ while IFS= read -r line; do
     User=*|Group=*|SupplementaryGroups=*|Environment=*|NoNewPrivileges=*|\
     Protect*=*|Private*=*|Restrict*=*|LockPersonality=*|MemoryDenyWriteExecute=*|\
     SystemCallArchitectures=*|CapabilityBoundingSet=*|IPAddress*=*|MemoryMax=*|\
-    CPUQuota=*)
+    CPUQuota=*|CPUWeight=*)
         set -- "$@" -p "$line"; n=$((n + 1)) ;;
     esac
 done <<UNIT
@@ -161,6 +161,19 @@ timeout 300 systemd-run -q --pipe --wait "$@" \
     python3 -I -m station_agent.sstv.rx_unit --port 8299 --rate 8000 </dev/null \
     || fail "sstv_rx_unit"
 echo "AUDIO-CHECK sstv-decoder=ok rx_unit ran under the unit sandbox ($n directives)"
+# The per-slot drop-ins (oe5xrx-decoder@sstv-slot<N>.service.d) must lift only
+# SSTV instances to CPUQuota=100%; aprs keeps the template's 50%. `show` only
+# loads the instances, nothing is started. LogLevelMax=info (6) keeps systemd's
+# lifecycle lines and rx_unit's INFO/tracebacks in the journal.
+q_sstv=$(systemctl show -P CPUQuotaPerSecUSec oe5xrx-decoder@sstv-slot1.service 2>/dev/null)
+q_sstv99=$(systemctl show -P CPUQuotaPerSecUSec oe5xrx-decoder@sstv-slot99.service 2>/dev/null)
+q_aprs=$(systemctl show -P CPUQuotaPerSecUSec oe5xrx-decoder@aprs-slot1.service 2>/dev/null)
+if [ "$q_sstv" != 1s ] || [ "$q_sstv99" != 1s ] || [ "$q_aprs" != 500ms ]; then
+    fail "decoder_cpuquota sstv=$q_sstv sstv99=$q_sstv99 aprs=$q_aprs"
+fi
+lvl=$(systemctl show -P LogLevelMax oe5xrx-decoder@sstv-slot1.service 2>/dev/null)
+[ "$lvl" = 6 ] || fail "decoder_loglevelmax=$lvl"
+echo "AUDIO-CHECK decoder-limits=ok CPUQuota sstv=$q_sstv aprs=$q_aprs LogLevelMax=$lvl"
 
 # Dump audio-graph state so a failure is diagnosable from the CI console.
 dump_audio_diag() {

@@ -10,7 +10,7 @@
 set -euo pipefail
 
 die() {
-    # <3> = journald priority "err" (survives LogLevelMax=notice)
+    # <3> = journald priority "err" (never filtered by the unit's LogLevelMax)
     echo "<3>oe5xrx-decoder-run: $*" >&2
     exit 2
 }

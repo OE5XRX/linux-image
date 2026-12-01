@@ -65,18 +65,26 @@ IPAddressAllow=localhost
 
 # ---- Resource limits (must not starve Opus RX / PipeWire) -------------------
 MemoryMax=96M
+# Hard cap per instance. sstv-slot<N> instances get 100% (one of the CM4's four
+# cores) from the per-instance drop-ins oe5xrx-decoder@sstv-slot<N>.service.d/
+# (oe5xrx-decoder_1.0.bb): a PD90 picture was seen to need ~60% for a while and
+# broke off at 50%. Direwolf (aprs) stays at 50%.
 CPUQuota=50%
+# Under contention the decoders yield to the agent (Opus RX/TX audio) and
+# PipeWire, which run at the default weight of 100.
+CPUWeight=50
 
 # ---- Journal protection (64 MB journal) -------------------------------------
 # Decoded output goes only to the local TCP port (aprs: KISS, sstv: NDJSON);
-# stdout is discarded, stderr is rate-limited.
+# stdout (Direwolf's chatty console) is discarded, stderr is rate-limited.
 StandardOutput=null
 StandardError=journal
-LogLevelMax=notice
-# Unprefixed stderr lines default to 'info' and would be dropped by LogLevelMax;
-# log them as 'notice'. That keeps direwolf errors, and ALL of rx_unit's stderr
-# logging (a few INFO lines per picture plus errors); the rate limit below bounds
-# both. The wrapper marks its own errors <3>.
-SyslogLevel=notice
+# info, not notice: systemd's own Started/Stopped/Failed lines for the instance,
+# rx_unit's INFO lines (a few per picture) and Python tracebacks are all 'info'
+# and are needed to diagnose a failed reception. 'debug' stays out. The journal
+# budget is bounded by the rate limit below (at most 20 lines per 30 s of the
+# instance's own output) and, for systemd's lifecycle lines, by StartLimitBurst
+# above, not by the level. The wrapper marks its own errors <3>.
+LogLevelMax=info
 LogRateLimitIntervalSec=30s
 LogRateLimitBurst=20
