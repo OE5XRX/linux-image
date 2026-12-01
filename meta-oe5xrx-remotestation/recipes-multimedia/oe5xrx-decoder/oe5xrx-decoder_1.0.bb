@@ -43,12 +43,15 @@ do_install() {
     # More CPU for SSTV instances only (CPUQuota=100%, aprs stays at the template's
     # 50%). One drop-in per possible SSTV slot: the wrapper accepts slot N only
     # with port 8200 + N <= 8299, so N = 0..99.
-    slot=0
-    while [ $slot -le 99 ]; do
-        install -d ${D}${systemd_system_unitdir}/oe5xrx-decoder@sstv-slot${slot}.service.d
-        install -m 0644 ${UNPACKDIR}/50-oe5xrx-sstv-cpu.conf \
-            ${D}${systemd_system_unitdir}/oe5xrx-decoder@sstv-slot${slot}.service.d/50-oe5xrx-sstv-cpu.conf
-        slot=$((slot + 1))
+    # Tens digit "" or 1-9 times ones digit 0-9 = 0..99 without leading zeros
+    # (BitBake's shell parser has no $((...)) arithmetic).
+    for tens in "" 1 2 3 4 5 6 7 8 9; do
+        for ones in 0 1 2 3 4 5 6 7 8 9; do
+            slot="$tens$ones"
+            install -d ${D}${systemd_system_unitdir}/oe5xrx-decoder@sstv-slot$slot.service.d
+            install -m 0644 ${UNPACKDIR}/50-oe5xrx-sstv-cpu.conf \
+                ${D}${systemd_system_unitdir}/oe5xrx-decoder@sstv-slot$slot.service.d/50-oe5xrx-sstv-cpu.conf
+        done
     done
 
     install -d ${D}${libexecdir}/oe5xrx

@@ -154,17 +154,22 @@ def _wrapper_sstv_slots():
     return range(lo - base, hi - base + 1)
 
 
+def _install_loop(recipe_txt):
+    """The recipe's per-slot drop-in install loop (outer for ... done)."""
+    m = re.search(r"^( *)for tens in .*?^\1done$", recipe_txt, re.S | re.M)
+    assert m, "install loop not found"
+    return m.group(0)
+
+
 def test_sstv_cpu_dropin_installed_for_every_wrapper_slot():
     r = _read(*_RECIPE)
     assert "file://50-oe5xrx-sstv-cpu.conf" in r
-    m = re.search(r"slot=(\d+)\n\s*while \[ \$slot -le (\d+) \]; do\n(.*?)\n\s*done", r, re.S)
-    assert m, "install loop not found"
-    assert range(int(m.group(1)), int(m.group(2)) + 1) == _wrapper_sstv_slots()
-    body = m.group(3)
-    dropin = "${D}${systemd_system_unitdir}/oe5xrx-decoder@sstv-slot${slot}.service.d"
-    assert f"install -d {dropin}" in body
-    assert f"{dropin}/50-oe5xrx-sstv-cpu.conf" in body
-    assert "slot=$((slot + 1))" in body
+    loop = _install_loop(r)
+    # BitBake's shell parser (pysh) rejects arithmetic expansion at parse time
+    assert "$((" not in "\n".join(_code_lines(r))
+    dropin = "${D}${systemd_system_unitdir}/oe5xrx-decoder@sstv-slot$slot.service.d"
+    assert f"install -d {dropin}" in loop
+    assert f"{dropin}/50-oe5xrx-sstv-cpu.conf" in loop
     # packaged; aprs instances get no drop-in (stay at the template's 50%)
     assert "${systemd_system_unitdir}/oe5xrx-decoder@sstv-slot*.service.d" in r
     assert "aprs-slot" not in "\n".join(_code_lines(r))
@@ -172,9 +177,8 @@ def test_sstv_cpu_dropin_installed_for_every_wrapper_slot():
 
 def test_sstv_cpu_install_loop_runs(tmp_path):
     # Execute the recipe's loop with sh (do_install runs under /bin/sh) against a
-    # fake ${D}: exactly the wrapper's slots get the drop-in.
-    r = _read(*_RECIPE)
-    loop = re.search(r"(\s*slot=0\n\s*while .*?\n\s*done)", r, re.S).group(1)
+    # fake ${D}: exactly the wrapper's slots (canonical names) get the drop-in.
+    loop = _install_loop(_read(*_RECIPE))
     src = tmp_path / "src"
     src.mkdir()
     (src / "50-oe5xrx-sstv-cpu.conf").write_text(_read(*_SSTV_CPU))
