@@ -171,6 +171,12 @@ q_aprs=$(systemctl show -P CPUQuotaPerSecUSec oe5xrx-decoder@aprs-slot1.service 
 if [ "$q_sstv" != 1s ] || [ "$q_sstv99" != 1s ] || [ "$q_aprs" != 500ms ]; then
     fail "decoder_cpuquota sstv=$q_sstv sstv99=$q_sstv99 aprs=$q_aprs"
 fi
+# CPUWeight=50 only ranks the decoder below the agent/PipeWire when it is
+# their sibling in system.slice (not in a per-template slice).
+for u in station-agent oe5xrx-pipewire oe5xrx-decoder@sstv-slot1; do
+    sl=$(systemctl show -P Slice "$u.service" 2>/dev/null)
+    [ "$sl" = system.slice ] || fail "slice_$u=$sl"
+done
 lvl=$(systemctl show -P LogLevelMax oe5xrx-decoder@sstv-slot1.service 2>/dev/null)
 [ "$lvl" = 6 ] || fail "decoder_loglevelmax=$lvl"
 echo "AUDIO-CHECK decoder-limits=ok CPUQuota sstv=$q_sstv aprs=$q_aprs LogLevelMax=$lvl"

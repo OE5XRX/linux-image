@@ -71,7 +71,11 @@ MemoryMax=96M
 # broke off at 50%. Direwolf (aprs) stays at 50%.
 CPUQuota=50%
 # Under contention the decoders yield to the agent (Opus RX/TX audio) and
-# PipeWire, which run at the default weight of 100.
+# PipeWire, which run at the default weight of 100. CPUWeight only compares
+# sibling cgroups: template instances would otherwise sit in their own
+# system-oe5xrx\x2ddecoder.slice (weight 100 vs. the agent), so put them
+# directly into system.slice next to the agent and PipeWire.
+Slice=system.slice
 CPUWeight=50
 
 # ---- Journal protection (64 MB journal) -------------------------------------

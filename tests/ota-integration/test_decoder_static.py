@@ -84,7 +84,7 @@ def test_unit_sandbox_and_log_limits():
                 "LogLevelMax": "info", "StandardOutput": "null",
                 "StandardError": "journal",
                 "Restart": "on-failure", "MemoryMax": "96M", "CPUQuota": "50%",
-                "CPUWeight": "50",
+                "CPUWeight": "50", "Slice": "system.slice",
                 "EnvironmentFile": "/run/oe5xrx/decoder/%i.env"}
     for k, v in expected.items():
         assert d[k] == v, k
@@ -108,7 +108,8 @@ def test_unit_network_sandbox():
     assert d["IPAddressDeny"] == "any" and d["IPAddressAllow"] == "localhost"
 
 
-def test_unit_config_error_not_restarted_and_logged():
+def test_unit_config_error_not_restarted():
+    # the <3> error priority of config errors: test_wrapper_error_is_journal_priority_err
     d = _directives(_read(*_UNIT))
     assert d["RestartPreventExitStatus"] == "2"
 
@@ -193,6 +194,9 @@ def test_qemu_selfcheck_checks_decoder_limits():
     assert "oe5xrx-decoder@aprs-slot1.service" in txt
     assert re.search(r'"\$q_sstv" != 1s', txt) and re.search(r'"\$q_aprs" != 500ms', txt)
     assert re.search(r'"\$lvl" = 6', txt)
+    # CPUWeight is only meaningful as a sibling of the agent/PipeWire
+    assert "station-agent oe5xrx-pipewire oe5xrx-decoder@sstv-slot1" in txt
+    assert re.search(r'"\$sl" = system.slice', txt)
 
 
 def test_unit_template_not_enabled():
@@ -266,6 +270,7 @@ _NON_SANDBOX_KEYS = {
     "Type", "EnvironmentFile", "RuntimeDirectory", "ExecStart", "Restart",
     "RestartSec", "RestartPreventExitStatus", "StandardOutput", "StandardError",
     "LogLevelMax", "SyslogLevel", "LogRateLimitIntervalSec", "LogRateLimitBurst",
+    "Slice",
 }
 
 
