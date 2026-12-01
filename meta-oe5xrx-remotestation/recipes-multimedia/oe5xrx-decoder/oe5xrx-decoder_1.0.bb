@@ -11,6 +11,7 @@ LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/MIT;md5=0835ade698e0bcf8506ecda
 SRC_URI = " \
     file://oe5xrx-decoder@.service \
     file://oe5xrx-decoder-run \
+    file://50-oe5xrx-sstv-cpu.conf \
 "
 
 S = "${UNPACKDIR}"
@@ -39,11 +40,26 @@ do_install() {
     install -d ${D}${systemd_system_unitdir}
     install -m 0644 ${UNPACKDIR}/oe5xrx-decoder@.service ${D}${systemd_system_unitdir}/oe5xrx-decoder@.service
 
+    # More CPU for SSTV instances only (CPUQuota=100%, aprs stays at the template's
+    # 50%). One drop-in per possible SSTV slot: the wrapper accepts slot N only
+    # with port 8200 + N <= 8299, so N = 0..99.
+    # Tens digit "" or 1-9 times ones digit 0-9 = 0..99 without leading zeros
+    # (BitBake's shell parser has no $((...)) arithmetic).
+    for tens in "" 1 2 3 4 5 6 7 8 9; do
+        for ones in 0 1 2 3 4 5 6 7 8 9; do
+            slot="$tens$ones"
+            install -d ${D}${systemd_system_unitdir}/oe5xrx-decoder@sstv-slot$slot.service.d
+            install -m 0644 ${UNPACKDIR}/50-oe5xrx-sstv-cpu.conf \
+                ${D}${systemd_system_unitdir}/oe5xrx-decoder@sstv-slot$slot.service.d/50-oe5xrx-sstv-cpu.conf
+        done
+    done
+
     install -d ${D}${libexecdir}/oe5xrx
     install -m 0755 ${UNPACKDIR}/oe5xrx-decoder-run ${D}${libexecdir}/oe5xrx/oe5xrx-decoder-run
 }
 
 FILES:${PN} = " \
     ${systemd_system_unitdir}/oe5xrx-decoder@.service \
+    ${systemd_system_unitdir}/oe5xrx-decoder@sstv-slot*.service.d \
     ${libexecdir}/oe5xrx/oe5xrx-decoder-run \
 "

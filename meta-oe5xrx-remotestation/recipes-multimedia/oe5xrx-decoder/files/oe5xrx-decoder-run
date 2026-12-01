@@ -10,13 +10,16 @@
 set -euo pipefail
 
 die() {
-    # <3> = journald priority "err" (survives LogLevelMax=notice)
+    # <3> = journald priority "err" (never filtered by the unit's LogLevelMax)
     echo "<3>oe5xrx-decoder-run: $*" >&2
     exit 2
 }
 
 instance="${1-}"
-[[ "$instance" =~ ^[a-z][a-z0-9]{0,15}-slot[0-9]{1,3}$ ]] || die "bad instance name"
+# Canonical slot number only (no leading zeros), as the agent writes it
+# (int(slot)): the per-slot drop-ins oe5xrx-decoder@sstv-slot<N>.service.d/ match
+# exactly these names, so e.g. sstv-slot01 must not run with the template defaults.
+[[ "$instance" =~ ^[a-z][a-z0-9]{0,15}-slot(0|[1-9][0-9]{0,2})$ ]] || die "bad instance name"
 inst_decoder="${instance%-slot*}"
 inst_slot="${instance##*-slot}"
 

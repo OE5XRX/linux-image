@@ -20,6 +20,7 @@ _DEC = (_LAYER, "recipes-multimedia", "oe5xrx-decoder")
 _RECIPE = _DEC + ("oe5xrx-decoder_1.0.bb",)
 _UNIT = _DEC + ("files", "oe5xrx-decoder@.service")
 _WRAPPER = _DEC + ("files", "oe5xrx-decoder-run")
+_SSTV_CPU = _DEC + ("files", "50-oe5xrx-sstv-cpu.conf")
 _IMAGE = (_LAYER, "recipes-core", "images", "oe5xrx-remotestation-image.bb")
 _AUDIO = (_LAYER, "recipes-multimedia", "oe5xrx-audio-system", "oe5xrx-audio-system_1.0.bb")
 _AGENT = (_LAYER, "recipes-core", "station-agent", "station-agent_0.1.0.bb")
@@ -80,13 +81,26 @@ def test_unit_sandbox_and_log_limits():
     d = _directives(_read(*_UNIT))
     expected = {"User": "oe5xrx-decoder", "NoNewPrivileges": "yes",
                 "ProtectSystem": "strict", "PrivateTmp": "yes",
-                "LogLevelMax": "notice", "StandardOutput": "null",
+                "LogLevelMax": "info", "StandardOutput": "null",
+                "StandardError": "journal",
                 "Restart": "on-failure", "MemoryMax": "96M", "CPUQuota": "50%",
+                "CPUWeight": "50", "Slice": "system.slice",
                 "EnvironmentFile": "/run/oe5xrx/decoder/%i.env"}
     for k, v in expected.items():
         assert d[k] == v, k
-    assert "LogRateLimitIntervalSec" in d and "LogRateLimitBurst" in d
+    # LogLevelMax=info lets systemd's lifecycle lines, rx_unit's INFO lines and
+    # tracebacks through; the journal budget (64 MB) rests on the rate limit.
+    assert d["LogRateLimitIntervalSec"] == "30s" and d["LogRateLimitBurst"] == "20"
     assert "StartLimitBurst" in d
+    # decoders yield to the agent / PipeWire (default weight 100)
+    assert int(d["CPUWeight"]) < 100
+
+
+def test_unit_log_level_not_debug_and_no_syslog_override():
+    d = _directives(_read(*_UNIT))
+    assert d["LogLevelMax"] == "info"
+    # stderr lines keep their real level (INFO stays info, errors via <3>)
+    assert "SyslogLevel" not in d
 
 
 def test_unit_network_sandbox():
@@ -94,10 +108,10 @@ def test_unit_network_sandbox():
     assert d["IPAddressDeny"] == "any" and d["IPAddressAllow"] == "localhost"
 
 
-def test_unit_config_error_not_restarted_and_logged():
+def test_unit_config_error_not_restarted():
+    # the <3> error priority of config errors: test_wrapper_error_is_journal_priority_err
     d = _directives(_read(*_UNIT))
     assert d["RestartPreventExitStatus"] == "2"
-    assert d["SyslogLevel"] == "notice"
 
 
 def test_kernel_fragment_cgroup_bpf_in_both_kernels():
@@ -120,6 +134,73 @@ def test_unit_coupled_to_agent():
         assert want in lines
     # agent starts instances itself: nothing may pull them in from the agent side
     assert not any(ln.startswith(("WantedBy=", "RequiredBy=")) for ln in lines)
+
+
+# ---- per-slot SSTV CPU drop-ins ---------------------------------------------
+
+def test_sstv_cpu_dropin_content():
+    d = _directives(_read(*_SSTV_CPU))
+    assert d == {"CPUQuota": "100%"}
+    assert "[Service]" in _read(*_SSTV_CPU)
+
+
+def _wrapper_sstv_slots():
+    """Slots the wrapper accepts for sstv: port 8200 + slot within its range."""
+    w = _read(*_WRAPPER)
+    lo, hi = map(int, re.search(
+        r"port >= (\d+) && port <= (\d+) \)\) \|\| die \"OE5XRX_SSTV_PORT out of range",
+        w).groups())
+    base = int(re.search(r"port == (\d+) \+ 10#\$inst_slot", w).group(1))
+    return range(lo - base, hi - base + 1)
+
+
+def _install_loop(recipe_txt):
+    """The recipe's per-slot drop-in install loop (outer for ... done)."""
+    m = re.search(r"^( *)for tens in .*?^\1done$", recipe_txt, re.S | re.M)
+    assert m, "install loop not found"
+    return m.group(0)
+
+
+def test_sstv_cpu_dropin_installed_for_every_wrapper_slot():
+    r = _read(*_RECIPE)
+    assert "file://50-oe5xrx-sstv-cpu.conf" in r
+    loop = _install_loop(r)
+    # BitBake's shell parser (pysh) rejects arithmetic expansion at parse time
+    assert "$((" not in "\n".join(_code_lines(r))
+    dropin = "${D}${systemd_system_unitdir}/oe5xrx-decoder@sstv-slot$slot.service.d"
+    assert f"install -d {dropin}" in loop
+    assert f"{dropin}/50-oe5xrx-sstv-cpu.conf" in loop
+    # packaged; aprs instances get no drop-in (stay at the template's 50%)
+    assert "${systemd_system_unitdir}/oe5xrx-decoder@sstv-slot*.service.d" in r
+    assert "aprs-slot" not in "\n".join(_code_lines(r))
+
+
+def test_sstv_cpu_install_loop_runs(tmp_path):
+    # Execute the recipe's loop with sh (do_install runs under /bin/sh) against a
+    # fake ${D}: exactly the wrapper's slots (canonical names) get the drop-in.
+    loop = _install_loop(_read(*_RECIPE))
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "50-oe5xrx-sstv-cpu.conf").write_text(_read(*_SSTV_CPU))
+    script = (loop.replace("${D}${systemd_system_unitdir}", str(tmp_path / "unit"))
+              .replace("${UNPACKDIR}", str(src)))
+    subprocess.run(["sh", "-ec", script], check=True)
+    got = sorted(os.listdir(tmp_path / "unit"))
+    assert got == sorted(f"oe5xrx-decoder@sstv-slot{n}.service.d"
+                         for n in _wrapper_sstv_slots())
+    conf = tmp_path / "unit" / "oe5xrx-decoder@sstv-slot1.service.d" / "50-oe5xrx-sstv-cpu.conf"
+    assert conf.read_text() == _read(*_SSTV_CPU)
+
+
+def test_qemu_selfcheck_checks_decoder_limits():
+    txt = "\n".join(_code_lines(_read(*_SELFCHECK)))
+    assert "oe5xrx-decoder@sstv-slot1.service" in txt
+    assert "oe5xrx-decoder@aprs-slot1.service" in txt
+    assert re.search(r'"\$q_sstv" != 1s', txt) and re.search(r'"\$q_aprs" != 500ms', txt)
+    assert re.search(r'"\$lvl" = 6', txt)
+    # CPUWeight is only meaningful as a sibling of the agent/PipeWire
+    assert "station-agent oe5xrx-pipewire oe5xrx-decoder@sstv-slot1" in txt
+    assert re.search(r'"\$sl" = system.slice', txt)
 
 
 def test_unit_template_not_enabled():
@@ -188,11 +269,14 @@ def test_qemu_selfcheck_covers_sstv():
 
 
 # [Service] keys of the unit that are not sandbox/identity/limits (lifecycle,
-# logging, the env file) and so are not mirrored by the QEMU rx_unit check.
+# logging, the env file, cgroup placement: Slice) and so are not mirrored by the
+# QEMU rx_unit check (the transient run's slice is irrelevant there; the real
+# instances' Slice is checked via `systemctl show` in the selfcheck).
 _NON_SANDBOX_KEYS = {
     "Type", "EnvironmentFile", "RuntimeDirectory", "ExecStart", "Restart",
     "RestartSec", "RestartPreventExitStatus", "StandardOutput", "StandardError",
     "LogLevelMax", "SyslogLevel", "LogRateLimitIntervalSec", "LogRateLimitBurst",
+    "Slice",
 }
 
 
@@ -300,8 +384,29 @@ def test_wrapper_rejects_bad_env(tmp_path, over):
     assert not (tmp_path / "dw-called").exists()
 
 
-def test_wrapper_rejects_bad_instance(tmp_path):
-    assert _run(tmp_path, instance="../x").returncode == 2
+@pytest.mark.parametrize("instance", ["../x", "aprs-slot01", "aprs-slot1000", "aprs-slot"])
+def test_wrapper_rejects_bad_instance(tmp_path, instance):
+    assert _run(tmp_path, instance=instance).returncode == 2
+    assert not (tmp_path / "pw-called").exists()
+
+
+def test_wrapper_sstv_rejects_zero_padded_slot(tmp_path):
+    # sstv-slot01 would pass the port check (8201) but match no per-slot drop-in
+    env = {"PATH": f"{_fakes(tmp_path)}:{os.environ['PATH']}", "OE5XRX_DECODER": "sstv",
+           "OE5XRX_SLOT": "1", "OE5XRX_RX_NODE": "oe5xrx.slot1",
+           "OE5XRX_SSTV_PORT": "8201", "OE5XRX_SAMPLE_RATE": "8000"}
+    r = subprocess.run(["bash", _path(*_WRAPPER), "sstv-slot01"], env=env,
+                       capture_output=True, text=True, timeout=30)
+    assert r.returncode == 2 and "bad instance name" in r.stderr
+    assert not (tmp_path / "py-called").exists()
+
+
+def test_wrapper_accepts_slot0_and_slot99(tmp_path):
+    for slot in (0, 99):
+        d = tmp_path / str(slot)
+        d.mkdir()
+        assert _run_sstv(d, slot=slot).returncode == 1  # ran, clean end -> 1
+        assert (d / "py-called").exists()
 
 
 def test_wrapper_unknown_decoder(tmp_path):
