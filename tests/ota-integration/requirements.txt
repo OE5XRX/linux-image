@@ -2,5 +2,5 @@
 # ecosystem, directory /tests/ota-integration) opens bump PRs for this file.
 pytest==9.1.1
 pexpect==4.9.0
-pyyaml==6.0.3
+pyyaml==6.0.4
 cryptography==50.0.1
