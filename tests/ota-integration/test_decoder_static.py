@@ -265,7 +265,9 @@ def test_qemu_selfcheck_covers_sstv():
 
 
 # [Service] keys of the unit that are not sandbox/identity/limits (lifecycle,
-# logging, the env file) and so are not mirrored by the QEMU rx_unit check.
+# logging, the env file, cgroup placement: Slice) and so are not mirrored by the
+# QEMU rx_unit check (the transient run's slice is irrelevant there; the real
+# instances' Slice is checked via `systemctl show` in the selfcheck).
 _NON_SANDBOX_KEYS = {
     "Type", "EnvironmentFile", "RuntimeDirectory", "ExecStart", "Restart",
     "RestartSec", "RestartPreventExitStatus", "StandardOutput", "StandardError",
